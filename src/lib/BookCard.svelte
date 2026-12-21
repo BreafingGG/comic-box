@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { api } from "./api";
+  import { api, isAndroid } from "./api";
   import Cover from "./Cover.svelte";
   import Icon from "./Icon.svelte";
   import { progress, subtitle } from "./logic";
@@ -33,7 +33,7 @@
         {#if book.started || book.finished}<button onclick={() => act(async () => patch(await api.setFinished(book.id, false)))}>Start over</button>{/if}
       {/if}
       <button onclick={() => act(async () => { await api.removeBook(book.id); app.library = await api.library(); })}>Remove from library</button>
-      <small>The file stays on your computer.</small>
+      <small>The file stays on your {isAndroid ? "phone" : "computer"}.</small>
     </div>
   {/if}
 </article>
@@ -52,5 +52,7 @@
   .menu { position: absolute; z-index: 5; right: 0; bottom: 52px; min-width: 200px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 5px; box-shadow: var(--shadow); }
   .menu button { display: block; width: 100%; text-align: left; padding: 8px 11px; border-radius: 6px; }
   .menu button:hover { background: var(--raised); }
+  @media (hover: none) { .icon { opacity: 1; } .open:hover { transform: none; } }
+  @media (max-width: 640px) { .menu { position: fixed; z-index: 30; left: 12px; right: 12px; bottom: 70px; } .menu button { padding: 13px 12px; } h3 { font-size: 13.500px; } p { font-size: 12px; } .row { margin: 8px 0 6px; } }
   small { display: block; padding: 2px 11px 7px; color: var(--muted); font-size: 12px; }
 </style>

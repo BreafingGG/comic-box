@@ -1,0 +1,84 @@
+"""Installs the Android app on a running emulator and uses it like a person would.
+usage: android_test.py <apk>. Screenshots and the log go to ./shots."""
+import glob, os, re, struct, subprocess, sys, time, zipfile, zlib
+import xml.etree.ElementTree as ET
+APP = "app.comicbox.reader"; here = os.path.dirname(os.path.abspath(__file__)); os.makedirs("shots", exist_ok=True); os.makedirs("comics/Mystery", exist_ok=True)
+
+def adb(*a, check=True): return subprocess.run(["adb", *a], check=check, capture_output=True).stdout
+def sh(c): return adb("shell", c, check=False).decode("utf-8", "replace")
+count = 0
+def shot(name):
+    global count; count += 1
+    open(f"shots/{count:02}-{name}.png", "wb").write(adb("exec-out", "screencap", "-p"))
+def nodes():
+    sh("uiautomator dump /sdcard/ui.xml")
+    try: return list(ET.fromstring(sh("cat /sdcard/ui.xml")).iter("node"))
+    except ET.ParseError: return []
+def find(text, wait=25):
+    end = time.time() + wait
+    while time.time() < end:
+        for n in nodes():
+            if re.search(text, n.get("text") or "") or re.search(text, n.get("content-desc") or ""):
+                x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds")))
+                if x2 > x1 and y2 > y1: return (x1 + x2) // 2, (y1 + y2) // 2
+        time.sleep(1)
+    raise AssertionError(f"“{text}” never showed up")
+def tap(text, wait=25): sh("input tap %d %d" % find(text, wait)); time.sleep(1.5)
+def back(): sh("input keyevent BACK"); time.sleep(1.5)
+
+def vint(n):
+    b = bytearray()
+    while True:
+        b.append((n & 127) | (128 if n > 127 else 0)); n >>= 7
+        if not n: return bytes(b)
+def block(body): b = vint(len(body)) + body; return struct.pack("<I", zlib.crc32(b)) + b
+def rar(path, files):  # a genuine RAR5 archive, stored without compression
+    with open(path, "wb") as f:
+        f.write(b"Rar!\x1a\x07\x01\x00" + block(vint(1) + vint(0) + vint(0)))
+        for name, data in files:
+            n = name.encode()
+            f.write(block(vint(2) + vint(2) + vint(len(data)) + vint(4) + vint(len(data)) + vint(32) + struct.pack("<I", zlib.crc32(data)) + vint(0) + vint(0) + vint(len(n)) + n) + data)
+        f.write(block(vint(5) + vint(0) + vint(0)))
+
+def main():
+    pages = [(f"page{i+1}.jpg", open(p, "rb").read()) for i, p in enumerate(sorted(glob.glob(os.path.join(here, "..", "docs", "screenshots", "*.jpg"))) + [os.path.join(here, "mockup.jpg")])]
+    for name in ("Mystery/Zip Test 01", "Shared Test 01"):
+        with zipfile.ZipFile(f"comics/{name}.cbz", "w") as z:
+            for n, d in pages: z.writestr(n, d)
+    rar("comics/Mystery/Rar Test 01.cbr", pages)
+    for n, d in pages: open(n, "wb").write(d)
+    subprocess.run(["7z", "a", "-t7z", "comics/Mystery/Seven Test 01.cb7", *[n for n, _ in pages]], check=True, stdout=subprocess.DEVNULL)
+    sh("mkdir -p /sdcard/Download/Comics"); adb("push", "comics/Mystery", "/sdcard/Download/Comics/"); adb("push", "comics/Shared Test 01.cbz", "/sdcard/Documents/Shared Test 01.cbz")
+    adb("install", sys.argv[1]); sh("logcat -c")
+    start = lambda: sh(f"am start -W -n {APP}/.MainActivity")
+    start(); find("Choose folder", 60); shot("first-start")
+    tap("Choose folder"); find("Open settings"); shot("permission")
+    tap("Open settings"); find("Allow access"); shot("android-settings"); tap("Allow access"); back()
+    find("^Download$"); shot("folders"); tap("^Download$"); tap("^Comics$"); find("Use this folder"); shot("folder"); tap("Use this folder")
+    find("Zip Test"); time.sleep(3); shot("library")
+    w, h = map(int, re.findall(r"(\d+)x(\d+)", sh("wm size"))[-1])
+    middle = lambda: (sh(f"input tap {w//2} {h//3}"), time.sleep(1.5))
+    for book in ("Zip Test", "Rar Test", "Seven Test"):
+        tap(f"^Read {book}"); time.sleep(5); shot(book.split()[0].lower())
+        sh(f"input swipe {w*8//10} {h//2} {w*2//10} {h//2} 150"); time.sleep(1.5)
+        middle(); find("^2 of 5$"); shot(book.split()[0].lower() + "-controls")
+        if book == "Zip Test":
+            tap("Soft gray"); tap("Panel by panel"); time.sleep(1); shot("soft-panels")
+            tap("^Color$"); back()
+            sh("settings put system accelerometer_rotation 0; settings put system user_rotation 1"); time.sleep(3); shot("sideways")
+            sh("settings put system user_rotation 0"); time.sleep(3)
+        back(); find("^Library$")
+    sh(f"am force-stop {APP}"); start(); find("Page 2 of 5"); shot("remembered")
+    row = re.search(r"_id=(\d+)", next(l for l in sh("content query --uri content://media/external/file --projection _id:_display_name").splitlines() if "Shared Test" in l))
+    sh(f"am start -a android.intent.action.VIEW -d content://media/external/file/{row[1]} -t application/x-cbz {APP}"); time.sleep(6); shot("opened-from-another-app"); middle(); find("Shared Test"); find("^1 of 5$")
+    back(); back(); time.sleep(1); shot("after-back")
+    assert "FATAL EXCEPTION" not in sh("logcat -d"), "the app crashed"
+
+try: main(); print("ALL PASSED")
+except Exception as e:
+    shot("failed"); log = sh("logcat -d -v brief")
+    seen = " | ".join(t for n in nodes() for t in (n.get("text"), n.get("content-desc")) if t)
+    bad = [l for l in log.splitlines() if re.search(r"AndroidRuntime|DEBUG|RustStdout|comicbox|UnsatisfiedLink|chromium.*(ERROR|CONSOLE)", l)][-40:]
+    text = f"{type(e).__name__}: {e}\nOn screen: {seen}\n" + "\n".join(bad)
+    open("shots/log.txt", "w", encoding="utf-8").write(text + "\n\n" + log)
+    print("::error title=Android test::" + text[:3900].replace("%", "%25").replace("\r", "").replace("\n", "%0A")); sys.exit(1)

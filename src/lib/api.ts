@@ -1,9 +1,10 @@
 import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
+import { exit, onBackButtonPress } from "@tauri-apps/api/app";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
-import type { Book, BookDetail, Library, Rect, ScanProgress, Settings } from "./types";
+import type { Book, BookDetail, Library, Listing, Place, Rect, ScanProgress, Settings } from "./types";
 
 const real = {
   library: () => invoke<Library>("get_library"),
@@ -35,6 +36,13 @@ const real = {
       else if (payload.type === "leave") hover(false);
       else if (payload.type === "drop") { hover(false); drop(payload.paths); }
     }),
+  storageAccess: () => invoke<boolean>("storage_access"),
+  askStorage: () => invoke<void>("ask_storage"),
+  storageRoots: () => invoke<Place[]>("storage_roots"),
+  listFolder: (path: string) => invoke<Listing>("list_folder", { path }),
+  setBars: (color: string, light: boolean, hidden: boolean) => invoke<void>("set_bars", { color, light, hidden }),
+  onBack: (f: () => void) => void onBackButtonPress(f),
+  exit: () => exit(0),
   minimize: () => getCurrentWindow().minimize(),
   toggleMaximize: () => getCurrentWindow().toggleMaximize(),
   close: () => getCurrentWindow().close(),
@@ -46,3 +54,4 @@ export type Api = typeof real;
 /** `npm run dev` in a plain browser gets sample data, so screens can be worked on without the app. */
 export const api: Api = isTauri() || !import.meta.env.DEV ? real : (await import("./mock")).mock;
 export const isMac = navigator.userAgent.includes("Mac");
+export const isAndroid = navigator.userAgent.includes("Android");

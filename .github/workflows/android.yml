@@ -19,6 +19,9 @@ jobs:
       - run: npm ci && npm run check && npm test
       - name: Build
         run: |
+          set -o pipefail
+          trap 'python3 fixtures/tell.py build.log' ERR
+          exec > >(tee build.log) 2>&1
           export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
           python3 src-tauri/android/setup.py
           npm run tauri icon icon.svg
@@ -32,3 +35,30 @@ jobs:
           "$tools/apksigner" sign --ks test.jks --ks-pass pass:testing out/Comic-Box-Android-test.apk
       - uses: actions/upload-artifact@v7
         with: { name: android-test, path: out/* }
+  try:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { name: android-test, path: out }
+      - name: Let the emulator use the processor directly
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Use the app on an emulated phone
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          script: python3 fixtures/android_test.py out/Comic-Box-Android-test.apk
+      - name: Keep the screenshots on their own branch
+        if: always()
+        run: |
+          mkdir -p shots && cd shots && git init -q -b android-screens && git add -A
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Screenshots from the Android test"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" android-screens

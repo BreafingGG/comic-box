@@ -1,11 +1,11 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from "svelte";
-  import { api, isMac } from "./api";
+  import { api, isAndroid, isMac } from "./api";
   import Cover from "./Cover.svelte";
   import Icon from "./Icon.svelte";
   import { buildSpreads, dayKey, nextInSeries, spreadOf, subtitle, wheelTurner } from "./logic";
   import ModePicker from "./ModePicker.svelte";
-  import { app, attempt, closeBook, notify, openBook, patch, saveSettings } from "./store.svelte";
+  import { app, attempt, closeBook, notify, onBack, openBook, patch, saveSettings } from "./store.svelte";
   import type { BookDetail, Layout, Rect } from "./types";
   import WindowControls from "./WindowControls.svelte";
 
@@ -29,7 +29,9 @@
   let W = $state(1);
   let H = $state(1);
 
-  const layout = $derived(app.settings.layout);
+  // Held upright, a screen has no room for two pages.
+  const upright = $derived(isAndroid && W < H);
+  const layout = $derived(app.settings.layout === "double" && upright ? "single" : app.settings.layout);
   const fit = $derived(app.settings.fit);
   const rtl = $derived(app.settings.rtl[id] ?? book.manga);
   const spreads = $derived(buildSpreads(pages, layout === "double"));
@@ -178,10 +180,36 @@
     stage.addEventListener("gesturechange", pinchMove);
   });
 
+  /* Touch: swipe to turn, pinch to zoom. The screen itself scrolls zoomed pages and the scroll layout. */
+  let slide = $state(0);
+  const canSwipe = $derived(guided || (layout !== "scroll" && zoom === 1));
+  const touchAction = $derived(guided ? "none" : zoom > 1 ? "pan-x pan-y" : "pan-y");
+  const rest = () => { clearTimeout(sleepTimer); awake = false; overControls = false; };
+  let spreadFrom = 0, spreadZoom = 1;
+  const gap = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  function touchStart(e: TouchEvent) { if (e.touches.length === 2) { grab = null; slide = 0; spreadFrom = gap(e.touches); spreadZoom = zoom; } }
+  function touchMove(e: TouchEvent) {
+    if (e.touches.length !== 2 || !spreadFrom) return;
+    if (e.cancelable) e.preventDefault();
+    const [a, b] = [e.touches[0], e.touches[1]];
+    zoomTo((spreadZoom * gap(e.touches)) / spreadFrom, (a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2);
+  }
+  $effect(() => {
+    stage.addEventListener("touchstart", touchStart, { passive: true });
+    stage.addEventListener("touchmove", touchMove, { passive: false });
+  });
+  onDestroy(onBack(() => {
+    if (drawer) drawer = false;
+    else if (ended) ended = false;
+    else if (guided) void toggleGuided();
+    else void leave();
+    return true;
+  }));
+
   /* Mouse: drag to move, click the sides to turn, click the middle to show or hide controls */
   let grab: { x: number; y: number; l: number; t: number; moved: boolean } | null = null;
   function down(e: PointerEvent) {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || !e.isPrimary) return;
     grab = { x: e.clientX, y: e.clientY, l: stage.scrollLeft, t: stage.scrollTop, moved: false };
     stage.setPointerCapture(e.pointerId);
   }
@@ -189,15 +217,23 @@
     if (!grab) return;
     const dx = e.clientX - grab.x, dy = e.clientY - grab.y;
     if (Math.hypot(dx, dy) > 5) grab.moved = true;
-    if (grab.moved && !guided) { stage.scrollLeft = grab.l - dx; stage.scrollTop = grab.t - dy; }
+    if (e.pointerType === "touch") { if (grab.moved && canSwipe && !guided) slide = dx; }
+    else if (grab.moved && !guided) { stage.scrollLeft = grab.l - dx; stage.scrollTop = grab.t - dy; }
   }
   function up(e: PointerEvent) {
-    const g = grab; grab = null;
-    if (!g || g.moved) return;
+    const g = grab; grab = null; slide = 0;
+    if (!g) return;
+    const touch = e.pointerType === "touch", dx = e.clientX - g.x, dy = e.clientY - g.y;
+    if (g.moved) {
+      if (touch && canSwipe && Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) { rest(); turn((dx < 0) === !rtl ? 1 : -1); }
+      return;
+    }
     if (drawer) { drawer = false; return; }
     const side = e.clientX / W;
-    if (layout !== "scroll" && side < 0.3) turn(rtl ? 1 : -1);
-    else if (layout !== "scroll" && side > 0.7) turn(rtl ? -1 : 1);
+    const turns = layout !== "scroll" || guided;
+    if (turns && side < 0.3) { if (touch) rest(); turn(rtl ? 1 : -1); }
+    else if (turns && side > 0.7) { if (touch) rest(); turn(rtl ? -1 : 1); }
+    else if (touch) { clearTimeout(sleepTimer); awake = !shown; overControls = false; lastActive = Date.now(); }
     else { awake = !awake; if (awake) wake(); }
   }
   function dbl(e: MouseEvent) {
@@ -206,7 +242,7 @@
   }
   let sleepTimer = 0, lastActive = Date.now(), lastX = -1, lastY = -1;
   function wake(e?: PointerEvent) {
-    if (e) { if (e.clientX === lastX && e.clientY === lastY) return; lastX = e.clientX; lastY = e.clientY; }
+    if (e) { if (e.pointerType === "touch") return; if (e.clientX === lastX && e.clientY === lastY) return; lastX = e.clientX; lastY = e.clientY; }
     awake = true; lastActive = Date.now();
     clearTimeout(sleepTimer);
     sleepTimer = window.setTimeout(() => (awake = false), 2600);
@@ -237,7 +273,7 @@
 
   async function leave() { await savePlace(); if (fullscreen) await setFull(false); await closeBook(); }
   async function setFull(on: boolean) { await attempt(() => api.setFullscreen(on)); fullscreen = on; }
-  void api.isFullscreen().then((on) => (fullscreen = on)).catch(() => {});
+  if (!isAndroid) void api.isFullscreen().then((on) => (fullscreen = on)).catch(() => {});
   const bookmark = () => attempt(async () => patch(await api.toggleBookmark(id, spread.find((i) => book.bookmarks.includes(i)) ?? page)));
   function flipDirection() { app.settings.rtl[id] = !rtl; saveSettings(); if (guided) void showGuided(page); }
   async function readNext() { if (!upNext) return; await savePlace(); await openBook(upNext.id); }
@@ -279,7 +315,7 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class={["reader", { hidden: !shown }]} onclickcapture={letGo} onpointermove={wake} onkeydown={() => {}}>
   <div class={["stage", { pan: zoom > 1, locked: guided }]} bind:this={stage} bind:clientWidth={W} bind:clientHeight={H}
-    {onscroll} onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={() => (grab = null)} ondblclick={dbl}>
+    {onscroll} onpointerdown={down} onpointermove={move} onpointerup={up} style="touch-action:{touchAction}" onpointercancel={() => { grab = null; slide = 0; }} ondblclick={dbl}>
     {#if guided}
       <div class="guide" style="width:{focus.pw}px;height:{focus.ph}px;transform:translate({focus.x}px,{focus.y}px) scale({focus.s})">
         {#key page}<img class="art" src={api.image("page", id, page)} alt="Page {page + 1}" draggable="false" onload={(e) => learnSize(page, e)} />{/key}
@@ -294,7 +330,7 @@
         {/each}
       </div>
     {:else}
-      <div class={["sheet", { pair: spread.length > 1, rtl }]} style="width:{size.w}px;height:{size.h}px">
+      <div class={["sheet", { pair: spread.length > 1, rtl }]} style="width:{size.w}px;height:{size.h}px;transform:{slide ? `translateX(${slide}px)` : 'none'}">
         {#each spread as i (i)}<img class="art" decoding="sync" src={api.image("page", id, i)} alt="Page {i + 1}" draggable="false" style="width:{size.h * ratio(i)}px" onload={(e) => learnSize(i, e)} />{/each}
       </div>
     {/if}
@@ -305,7 +341,7 @@
       <h2>Bookmarks</h2>
       {#each book.bookmarks as b}
         <button onclick={() => { drawer = false; jump(b); }}><img class="art" src={api.image("thumb", id, b)} alt="" />Page {b + 1}</button>
-      {:else}<p>No bookmarks yet. Press B to mark the page you're on.</p>{/each}
+      {:else}<p>No bookmarks yet. {isAndroid ? "Tap the bookmark at the top" : "Press B"} to mark the page you're on.</p>{/each}
     </aside>
   {/if}
 
@@ -322,18 +358,18 @@
   {/if}
 
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-  <header class={{ mac: isMac && !fullscreen }} data-tauri-drag-region onpointerenter={() => (overControls = true)} onpointerleave={() => (overControls = false)}>
+  <header class={{ mac: isMac && !fullscreen, phone: isAndroid }} data-tauri-drag-region onpointerenter={() => (overControls = true)} onpointerleave={() => (overControls = false)}>
     <button class="icon" aria-label="Back to library" title="Back to library (Esc)" onclick={leave}><Icon name="back" /></button>
     <p class="name"><b>{book.title}</b> {subtitle(book)}</p>
     <button class={["icon", { on: marked }]} aria-pressed={marked} aria-label="Bookmark this page" title="Bookmark this page (B)" onclick={bookmark}><Icon name="bookmark" fill={marked} /></button>
     <button class={["icon", { on: drawer }]} aria-label="Show bookmarks" title="Show bookmarks" onclick={() => (drawer = !drawer)}><Icon name="list" /></button>
     <button class={["icon", { on: rtl }]} aria-pressed={rtl} aria-label="Read right to left" title={rtl ? "Reading right to left (M)" : "Reading left to right (M)"} onclick={flipDirection}><Icon name="swap" /></button>
-    <button class={["icon", { on: fullscreen }]} aria-label="Fullscreen" title="Fullscreen (F)" onclick={() => setFull(!fullscreen)}><Icon name="full" /></button>
+    {#if !isAndroid}<button class={["icon", { on: fullscreen }]} aria-label="Fullscreen" title="Fullscreen (F)" onclick={() => setFull(!fullscreen)}><Icon name="full" /></button>{/if}
     <WindowControls />
   </header>
 
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-  <section class="hud" aria-label="Reading controls" onpointerenter={() => (overControls = true)} onpointerleave={() => (overControls = false)}>
+  <section class="hud" aria-label="Reading controls" onpointerdown={(e) => { if (e.pointerType === "touch") { clearTimeout(sleepTimer); awake = true; } }} onpointerenter={() => (overControls = true)} onpointerleave={() => (overControls = false)}>
     <div class="line">
       <ModePicker />
       <label class="sun" title="Brightness"><Icon name="sun" size={17} /><input type="range" min="0.3" max="1" step="0.01" bind:value={app.settings.brightness} aria-label="Brightness" style="--fill:{((app.settings.brightness - 0.3) / 0.7) * 100}%" /></label>
@@ -346,7 +382,7 @@
           <select aria-label="Time per panel" bind:value={app.settings.pace} onchange={saveSettings}>{#each [3, 5, 8, 12] as s}<option value={s}>{s} s</option>{/each}</select>
         </div>
       {:else}
-        <div class="group">
+        <div class="group zooms">
           <button class="icon" aria-label="Zoom out" title="Zoom out (-)" disabled={zoom <= 1} onclick={() => zoomTo(zoom / 1.25)}><Icon name="minus" /></button>
           <button class="pct" title="Back to 100% (0)" onclick={() => zoomTo(1)}>{Math.round(zoom * 100)}%</button>
           <button class="icon" aria-label="Zoom in" title="Zoom in (+)" disabled={zoom >= 5} onclick={() => zoomTo(zoom * 1.25)}><Icon name="plus" /></button>
@@ -355,7 +391,7 @@
       {/if}
       <div class="group">
         <button class={["icon", { on: !guided && layout === "single" }]} aria-label="One page" title="One page (D)" onclick={() => setLayout("single")}><Icon name="single" /></button>
-        <button class={["icon", { on: !guided && layout === "double" }]} aria-label="Two pages" title="Two pages (D)" onclick={() => setLayout("double")}><Icon name="double" /></button>
+        {#if !upright}<button class={["icon", { on: !guided && layout === "double" }]} aria-label="Two pages" title="Two pages (D)" onclick={() => setLayout("double")}><Icon name="double" /></button>{/if}
         <button class={["icon", { on: !guided && layout === "scroll" }]} aria-label="Scroll down" title="Scroll down (S)" onclick={() => setLayout("scroll")}><Icon name="scroll" /></button>
         <button class={["icon", { on: guided }]} aria-label="Panel by panel" title="Panel by panel (G)" onclick={toggleGuided}><Icon name="guided" /></button>
       </div>
@@ -378,7 +414,7 @@
 <style>
   .reader { position: fixed; inset: 0; background: var(--stage); }
   .hidden { cursor: none; }
-  .stage { position: absolute; inset: 0; overflow: auto; display: flex; scrollbar-width: none; touch-action: none; }
+  .stage { position: absolute; inset: 0; overflow: auto; display: flex; scrollbar-width: none; }
   .stage::-webkit-scrollbar { display: none; }
   .stage.pan { cursor: grab; } .stage.pan:active { cursor: grabbing; }
   .stage.locked { overflow: hidden; display: block; }
@@ -397,6 +433,7 @@
   header, .hud { transition: opacity .22s ease, transform .22s ease; z-index: 10; }
   header { position: absolute; inset: 0 0 auto; height: 50px; display: flex; align-items: center; gap: 4px; padding-left: 10px; background: var(--hud); border-bottom: 1px solid var(--line); }
   header.mac { padding-left: 84px; padding-right: 10px; }
+  header.phone { padding-right: 10px; }
   .hidden header { opacity: 0; transform: translateY(-100%); pointer-events: none; }
   .hidden .hud { opacity: 0; transform: translate(-50%, 24px); pointer-events: none; }
   .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); pointer-events: none; }
@@ -433,4 +470,13 @@
   .next { width: min(170px, 20vh); margin: 14px 0 8px; }
   .more { display: flex; gap: 10px; margin-top: 8px; }
   @media (max-width: 960px) { .sun { display: none; } .line { gap: 8px; } }
+  @media (max-width: 640px) {
+    .hud { left: 0; bottom: 0; width: 100%; transform: none; padding: 12px; border-width: 1px 0 0; border-radius: 16px 16px 0 0; }
+    .hidden .hud { transform: translateY(24px); }
+    .line { flex-wrap: wrap; } .line .icon { width: 42px; height: 42px; }
+    .group .count { min-width: 0; padding: 0 4px; } .pages { height: 34px; }
+    .strip button { width: 38px; }
+    aside { max-height: calc(100% - 330px); } .end { padding-bottom: 60px; }
+  }
+  @media (max-height: 480px) { .strip { display: none; } .hud { bottom: 8px; padding: 8px 14px; } .end { padding: 56px 20px 12px; } .next { width: 80px; margin: 0; } }
 </style>

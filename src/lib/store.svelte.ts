@@ -1,10 +1,12 @@
-import { api } from "./api";
+import { api, isAndroid } from "./api";
 import type { Book, BookDetail, Library, Mode, ScanProgress, Settings } from "./types";
 
 export type View = "home" | "library" | "shelves";
 export type Filter = "all" | "unread" | "reading" | "finished";
 
-const defaults: Settings = { mode: "color", eyeMode: "soft", brightness: 1, layout: "double", fit: "page", pace: 5, rtl: {} };
+// A phone is too small for two pages side by side; a tablet is not.
+const small = isAndroid && Math.min(screen.width, screen.height) < 600;
+const defaults: Settings = { mode: "color", eyeMode: "soft", brightness: 1, layout: small ? "single" : "double", fit: "page", pace: 5, rtl: {} };
 
 export const app = $state({
   ready: false,
@@ -19,7 +21,17 @@ export const app = $state({
   dropping: false,
   settingsOpen: false,
   notice: "",
+  /** Set while the phone's folder list is open; call it with the folder that was chosen. */
+  picker: null as ((path: string | null) => void) | null,
 });
+
+/** Android's back button asks the newest screen first. A handler returns false when it has nothing to close. */
+const backs: (() => boolean)[] = [];
+export function onBack(f: () => boolean) {
+  backs.push(f);
+  return () => void backs.splice(backs.indexOf(f), 1);
+}
+export function goBack() { if (![...backs].reverse().some((f) => f())) void api.exit(); }
 
 let noticeTimer = 0;
 export function notify(text: unknown) {
@@ -60,7 +72,7 @@ export async function openBook(id: string) {
 export async function closeBook() { opening++; app.reading = null; await attempt(refresh); }
 
 export async function addFolder(path?: string | null) {
-  path ??= await attempt(api.pickFolder);
+  path ??= isAndroid ? await new Promise<string | null>((done) => (app.picker = done)) : await attempt(api.pickFolder);
   if (path) await attempt(() => api.addFolder(path!));
   await attempt(refresh);
 }
@@ -82,7 +94,11 @@ export async function start() {
   api.onLibraryChanged(() => void attempt(refresh));
   api.onScan((p) => (app.scan = p.done < p.total ? p : null));
   api.onOpenFiles((paths) => void openPaths(paths));
-  api.onDrop((on) => (app.dropping = on), (paths) => void openPaths(paths));
-  const opened = await api.takeOpenedFiles().catch(() => []);
-  if (opened.length) await openPaths(opened);
+  const takeOpened = async () => { const files = (await attempt(api.takeOpenedFiles)) ?? []; if (files.length) await openPaths(files); };
+  if (isAndroid) {
+    api.onBack(goBack);
+    // Comics opened from another app, and ones added while we were away.
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) { void takeOpened(); if (!app.reading) void api.rescan().catch(() => {}); } });
+  } else api.onDrop((on) => (app.dropping = on), (paths) => void openPaths(paths));
+  await takeOpened();
 }
