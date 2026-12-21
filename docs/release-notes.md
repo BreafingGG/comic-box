@@ -1,3 +1,7 @@
+**New in 0.1.1:** panel by panel now works on many more pages, such as art that runs to the edge, thin black gaps between panels, and panels laid over a painting. Before, those pages were shown whole. Slanted or overlapping panels can still be missed.
+
+Already have Comic Box? Install this version over it. Your library and bookmarks stay.
+
 **Mac:** download `Comic-Box-Mac.dmg`, open it and drag Comic Box into Applications. Works on Apple and Intel chips, macOS 13 or newer.
 
 **Windows:** download `Comic-Box-Windows-Setup.exe` and open it.
