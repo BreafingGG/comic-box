@@ -1,0 +1,75 @@
+# Tests the app, builds the Mac and Windows downloads, opens each one to check it works,
+# and publishes them as a release when the version in src-tauri/tauri.conf.json is new.
+name: Build
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, name: Mac }
+          - { os: windows-latest, name: Windows }
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run check && npm test
+      - run: cargo test -p comicbox-engine -p comicbox-panels
+      - name: Build for Mac (Apple and Intel chips)
+        if: runner.os == 'macOS'
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          npm run tauri build -- --target universal-apple-darwin --bundles app,dmg
+          mkdir out && cp target/universal-apple-darwin/release/bundle/dmg/*.dmg out/Comic-Box-Mac.dmg
+      - name: Open the app from the DMG
+        if: runner.os == 'macOS'
+        run: |
+          hdiutil attach out/Comic-Box-Mac.dmg -nobrowse -mountpoint /tmp/dmg
+          cp -R "/tmp/dmg/Comic Box.app" /tmp/ && hdiutil detach /tmp/dmg
+          codesign --verify --deep --strict --verbose=2 "/tmp/Comic Box.app"
+          lipo -archs "/tmp/Comic Box.app/Contents/MacOS/"*
+          python3 fixtures/smoke.py "$(ls "/tmp/Comic Box.app/Contents/MacOS/"*)"
+      - name: Build for Windows
+        if: runner.os == 'Windows'
+        run: |
+          npm run tauri build -- --bundles nsis
+          mkdir out && cp target/release/bundle/nsis/*-setup.exe out/Comic-Box-Windows-Setup.exe
+      - name: Install and open the app
+        if: runner.os == 'Windows'
+        run: |
+          MSYS_NO_PATHCONV=1 ./out/Comic-Box-Windows-Setup.exe /S
+          for i in $(seq 30); do [ -f "$LOCALAPPDATA/Comic Box/comic-box.exe" ] && break; sleep 1; done
+          python fixtures/smoke.py "$LOCALAPPDATA/Comic Box/comic-box.exe"
+      - uses: actions/upload-artifact@v7
+        with: { name: "download-${{ matrix.name }}", path: out/* }
+      - uses: actions/upload-artifact@v7
+        if: always() && runner.os == 'macOS'
+        with: { name: mac-screen, path: mac-screen.png, if-no-files-found: ignore }
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { pattern: "download-*", path: out, merge-multiple: true }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$(jq -r .version src-tauri/tauri.conf.json)"
+          if gh release view "$tag" >/dev/null 2>&1; then echo "$tag is already out"; exit 0; fi
+          gh release create "$tag" out/* --target "$GITHUB_SHA" --title "Comic Box ${tag#v}" --notes-file docs/release-notes.md

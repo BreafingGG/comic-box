@@ -1,0 +1,7 @@
+{
+  "app": {
+    "windows": [
+      { "title": "Comic Box", "width": 1360, "height": 860, "minWidth": 820, "minHeight": 560, "decorations": true, "titleBarStyle": "Overlay", "hiddenTitle": true, "backgroundColor": "#0A0B0E" }
+    ]
+  }
+}

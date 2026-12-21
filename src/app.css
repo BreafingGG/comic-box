@@ -1,0 +1,53 @@
+:root {
+  --bg: #0a0b0e; --panel: #121419; --raised: #1b1e25; --line: #262a33; --text: #f1f1ee; --muted: #9a9ea8;
+  --accent: #eab96c; --on-accent: #1d1508; --track: #2a2e37; --stage: #050608; --hud: rgba(20, 22, 28, .9);
+  --shadow: 0 14px 34px rgba(0, 0, 0, .5); --art: none; --danger: #f0a090;
+  color-scheme: dark; font-family: "Inter Variable", system-ui, sans-serif; font-size: 15px; line-height: 1.45;
+}
+[data-mode="ink"] {
+  --bg: #fff; --panel: #fff; --raised: #ededed; --line: #c9c9c9; --text: #000; --muted: #4d4d4d; --accent: #000; --on-accent: #fff;
+  --track: #d4d4d4; --stage: #fff; --hud: rgba(255, 255, 255, .95); --shadow: 0 6px 18px rgba(0, 0, 0, .18); --danger: #000;
+  --art: grayscale(1) contrast(1.4) brightness(1.05); color-scheme: light;
+}
+[data-mode="soft"] {
+  --bg: #d3d3d3; --panel: #dbdbdb; --raised: #c6c6c6; --line: #b6b6b6; --text: #232323; --muted: #4c4c4c; --accent: #3a3a3a; --on-accent: #e4e4e4;
+  --track: #b5b5b5; --stage: #c9c9c9; --hud: rgba(219, 219, 219, .95); --shadow: 0 6px 18px rgba(0, 0, 0, .14); --danger: #232323;
+  --art: grayscale(1) contrast(.8) brightness(.92); color-scheme: light;
+}
+[data-mode="night"] {
+  --bg: #000; --panel: #0b0b0b; --raised: #171717; --line: #232323; --text: #a6a6a6; --muted: #777; --accent: #8c8c8c; --on-accent: #0a0a0a;
+  --track: #232323; --stage: #000; --hud: rgba(12, 12, 12, .94); --danger: #a6a6a6; --art: grayscale(1) contrast(.88) brightness(.52);
+}
+[data-mode="sepia"] {
+  --bg: #f0e8d6; --panel: #f6f1e5; --raised: #e6dbc3; --line: #d5c7a8; --text: #33271a; --muted: #6a5a43; --accent: #7a4f22; --on-accent: #f9f3e6;
+  --track: #d9ccb0; --stage: #e8dec7; --hud: rgba(246, 241, 229, .95); --shadow: 0 6px 18px rgba(80, 55, 20, .2); --danger: #7a2c1a;
+  --art: sepia(.5) contrast(.93) brightness(.98); color-scheme: light;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html, body, #app { height: 100%; margin: 0; overflow: hidden; }
+body { background: var(--bg); color: var(--text); user-select: none; -webkit-user-select: none; -webkit-font-smoothing: antialiased; }
+h1, h2, h3, p { margin: 0; font-weight: inherit; font-size: inherit; }
+button, input, select { font: inherit; color: inherit; }
+button { background: none; border: 0; padding: 0; cursor: pointer; }
+img { display: block; -webkit-user-drag: none; }
+img.art { filter: var(--art); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.primary { background: var(--accent); color: var(--on-accent); font-weight: 600; padding: 11px 20px; border-radius: 9px; }
+.primary:hover { filter: brightness(1.08); }
+.quiet { border: 1px solid var(--line); padding: 9px 16px; border-radius: 9px; }
+.quiet:hover, .icon:hover { background: var(--raised); }
+.icon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 9px; flex: none; }
+.icon.on { background: var(--raised); color: var(--accent); }
+.icon:disabled { opacity: .35; cursor: default; }
+.bar { height: 4px; border-radius: 2px; background: var(--track); overflow: hidden; }
+.bar > i { display: block; height: 100%; background: var(--accent); border-radius: 2px; }
+.seg { display: flex; border: 1px solid var(--line); border-radius: 9px; padding: 3px; gap: 2px; }
+.seg button { padding: 5px 12px; border-radius: 6px; color: var(--muted); font-size: 13px; white-space: nowrap; }
+.seg button:hover { color: var(--text); }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+input[type="range"] { appearance: none; -webkit-appearance: none; background: none; height: 20px; margin: 0; cursor: pointer; }
+input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to var(--dir, right), var(--accent) var(--fill, 0%), var(--track) var(--fill, 0%)); }
+input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%; background: var(--accent); margin-top: -6px; }
+::-webkit-scrollbar { width: 12px; height: 12px; }
+::-webkit-scrollbar-thumb { background: var(--track); border-radius: 6px; border: 3px solid transparent; background-clip: content-box; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

@@ -1,0 +1,8 @@
+node_modules/
+dist/
+target/
+src-tauri/gen/
+fixtures/out/
+__pycache__/
+.claude/
+.DS_Store
