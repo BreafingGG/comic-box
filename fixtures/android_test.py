@@ -4,7 +4,12 @@ import glob, os, re, struct, subprocess, sys, time, zipfile, zlib
 import xml.etree.ElementTree as ET
 APP = "app.comicbox.reader"; here = os.path.dirname(os.path.abspath(__file__)); os.makedirs("shots", exist_ok=True); os.makedirs("comics/Mystery", exist_ok=True)
 
-def adb(*a, check=True): return subprocess.run(["adb", *a], check=check, capture_output=True).stdout
+def adb(*a, check=True):
+    try: return subprocess.run(["adb", *a], check=check, capture_output=True, timeout=120).stdout
+    except subprocess.TimeoutExpired:  # a frozen phone never answers
+        print("no answer in two minutes:", *a[:3], flush=True)
+        if check: raise
+        return b""
 def sh(c): return adb("shell", c, check=False).decode("utf-8", "replace")
 count = 0
 def shot(name):
@@ -57,6 +62,8 @@ def main():
         time.sleep(1)
     adb("push", "comics/Mystery", "/sdcard/Download/Comics/"); adb("push", "comics/Shared Test 01.cbz", "/sdcard/Documents/Shared Test 01.cbz")
     adb("install", sys.argv[1]); sh("logcat -c")
+    # Emulators draw web pages in software, and some do it badly. A real phone ignores this file.
+    if os.environ.get("WEBVIEW"): sh(f"echo '_ {os.environ['WEBVIEW']}' > /data/local/tmp/webview-command-line; chmod 644 /data/local/tmp/webview-command-line")
     # Written as it happens, so it survives the phone itself going down.
     subprocess.Popen(["adb", "logcat", "-v", "time"], stdout=open("shots/live.txt", "wb"))
     start = lambda: sh(f"am start -W -n {APP}/.MainActivity")
