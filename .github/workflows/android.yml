@@ -41,6 +41,11 @@ jobs:
     needs: build
     if: always() && (needs.build.result == 'success' || needs.build.result == 'skipped')
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34, 35]
+    name: Android API ${{ matrix.api }}
     permissions:
       actions: read
       contents: write
@@ -59,14 +64,16 @@ jobs:
       - name: Use the app on an emulated phone
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
+          api-level: ${{ matrix.api }}
           target: google_apis
           arch: x86_64
-          profile: pixel_7
-          script: python3 fixtures/android_test.py out/Comic-Box-Android-test.apk
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          script: bash -c "mkdir -p shots; set -o pipefail; python3 fixtures/android_test.py out/Comic-Box-Android-test.apk 2>&1 | tee shots/result.txt"
       - name: Keep the screenshots on their own branch
         if: always()
         run: |
-          mkdir -p shots && cd shots && git init -q -b android-screens && git add -A
+          mkdir -p shots && cd shots && (free -m; sudo dmesg | tail -40) > machine.txt && git init -q -b android-screens-${{ matrix.api }} && git add -A
           git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Screenshots from the Android test"
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" android-screens
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" android-screens-${{ matrix.api }}

@@ -9,7 +9,9 @@ def sh(c): return adb("shell", c, check=False).decode("utf-8", "replace")
 count = 0
 def shot(name):
     global count; count += 1
-    open(f"shots/{count:02}-{name}.png", "wb").write(adb("exec-out", "screencap", "-p"))
+    picture = adb("exec-out", "screencap", "-p", check=False)
+    if picture: open(f"shots/{count:02}-{name}.png", "wb").write(picture)
+    else: print(f"no screenshot for {name}; phone: {subprocess.run(['adb', 'devices'], capture_output=True, text=True).stdout!r}", flush=True)
 def nodes():
     sh("uiautomator dump /sdcard/ui.xml")
     try: return list(ET.fromstring(sh("cat /sdcard/ui.xml")).iter("node"))
@@ -55,6 +57,8 @@ def main():
         time.sleep(1)
     adb("push", "comics/Mystery", "/sdcard/Download/Comics/"); adb("push", "comics/Shared Test 01.cbz", "/sdcard/Documents/Shared Test 01.cbz")
     adb("install", sys.argv[1]); sh("logcat -c")
+    # Written as it happens, so it survives the phone itself going down.
+    subprocess.Popen(["adb", "logcat", "-v", "time"], stdout=open("shots/live.txt", "wb"))
     start = lambda: sh(f"am start -W -n {APP}/.MainActivity")
     start(); find("Choose folder", 60); shot("first-start")
     tap("Choose folder"); find("Open settings"); shot("permission")
@@ -84,6 +88,7 @@ except Exception as e:
     shot("failed"); log = sh("logcat -d -v brief")
     seen = " | ".join(t for n in nodes() for t in (n.get("text"), n.get("content-desc")) if t)
     bad = [l for l in log.splitlines() if re.search(r"AndroidRuntime|DEBUG|RustStdout|comicbox|UnsatisfiedLink|chromium.*(ERROR|CONSOLE)", l)][-40:]
+    if not log: bad = open("shots/live.txt", encoding="utf-8", errors="replace").read().splitlines()[-30:]
     text = f"{type(e).__name__}: {e}\nOn screen: {seen}\n" + "\n".join(bad)
     open("shots/log.txt", "w", encoding="utf-8").write(text + "\n\n" + log)
     print("::error title=Android test::" + text[:3900].replace("%", "%25").replace("\r", "").replace("\n", "%0A")); sys.exit(1)
