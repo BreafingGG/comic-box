@@ -517,7 +517,7 @@ dependencies = [
 
 [[package]]
 name = "comic-box"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "comicbox-engine",
@@ -533,7 +533,7 @@ dependencies = [
 
 [[package]]
 name = "comicbox-engine"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "image",
@@ -549,7 +549,7 @@ dependencies = [
 
 [[package]]
 name = "comicbox-panels"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "image",
  "serde",
