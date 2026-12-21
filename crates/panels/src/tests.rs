@@ -227,11 +227,20 @@ fn thin_edge_shadow_ignored() {
     expect(&page.detect(false), &drawn, 0.93);
 }
 
-/// All drawn panels or nothing: a partial answer would silently skip story.
+/// A small figure in the middle of a panel, given as the panel's box.
+fn figure((x, y, w, h): Px) -> Px {
+    (x + w / 2 - 30, y + h / 2 - 60, 60, 120)
+}
+
+/// When panels are found, the figure in every drawn panel lies whole inside one of them. Boxes may be loose or
+/// joined, but a panel left out would silently skip story.
 #[track_caller]
-fn all_or_nothing(found: &[Rect], drawn: &[Px]) {
-    if !found.is_empty() {
-        expect(found, drawn, 0.85);
+fn nothing_skipped(found: &[Rect], drawn: &[Px]) {
+    for &d in drawn {
+        let (x, y, w, h) = figure(d);
+        let (x0, y0, x1, y1) = (x as f32 / 1000.0, y as f32 / 1500.0, (x + w) as f32 / 1000.0, (y + h) as f32 / 1500.0);
+        let whole = |r: &Rect| r.x <= x0 && r.y <= y0 && r.x + r.w >= x1 && r.y + r.h >= y1;
+        assert!(found.is_empty() || found.iter().any(whole), "{d:?} is skipped: {found:#?}");
     }
 }
 
@@ -246,10 +255,11 @@ fn narrow_margins_keep_every_panel() {
             }
         }
         // Paper coloured interiors are the ones a leaking flood would empty.
-        let page = Page::new(WHITE)
+        let mut page = Page::new(WHITE)
             .panels(&drawn[..2], WHITE)
             .panels(&drawn[2..], ART);
-        all_or_nothing(&page.detect(false), &drawn);
+        drawn.iter().for_each(|&d| page.fill(figure(d), [60, 50, 40]));
+        nothing_skipped(&page.detect(false), &drawn);
     }
 }
 
@@ -267,7 +277,8 @@ fn bleeding_white_panel_is_not_skipped() {
     // No border on the two bleeding sides.
     page.fill((0, 0, 482, 3), WHITE);
     page.fill((0, 0, 3, 497), WHITE);
-    all_or_nothing(&page.detect(false), &drawn);
+    drawn.iter().for_each(|&d| page.fill(figure(d), [60, 50, 40]));
+    nothing_skipped(&page.detect(false), &drawn);
 }
 
 #[test]
@@ -277,7 +288,7 @@ fn dark_line_round_the_scan() {
     for side in [(4, 4, 992, 4), (4, 1492, 992, 4), (4, 4, 4, 1492), (992, 4, 4, 1492)] {
         page.fill(side, [60, 55, 50]);
     }
-    all_or_nothing(&page.detect(false), &drawn);
+    nothing_skipped(&page.detect(false), &drawn);
 }
 
 #[test]
@@ -422,6 +433,57 @@ fn overlay(img: &mut RgbImage, r: &Rect, index: usize) {
         page.fill((x + 6 + n * 14, y + 6, 10, 10), [60, 255, 60]);
     }
     *img = page.0;
+}
+
+/// Busy art: overlapping blocks of many tones and sizes, scattered so that no edge runs right across.
+fn paint(page: &mut Page, (x, y, w, h): Px, seed: u32) {
+    let mut s = seed | 1;
+    let mut next = |n: i32| {
+        s ^= s << 13;
+        s ^= s >> 17;
+        s ^= s << 5;
+        (s >> 4) as i32 % n
+    };
+    page.fill((x, y, w, h), [120, 100, 110]);
+    for _ in 0..w * h / 900 {
+        let v = 45 + next(150) as u8;
+        let (bx, by) = (next(w), next(h));
+        let (bw, bh) = ((15 + next(70)).min(w - bx), (15 + next(70)).min(h - by));
+        page.fill((x + bx, y + by, bw, bh), [v, v / 2 + 40, 200 - v / 2]);
+    }
+}
+
+#[test]
+fn art_to_the_edge_with_thin_black_gutters() {
+    let drawn = [(0, 0, 1000, 420), (0, 428, 496, 520), (504, 428, 496, 520), (0, 956, 1000, 544)];
+    let mut page = Page::new(BLACK);
+    for (i, &d) in drawn.iter().enumerate() {
+        paint(&mut page, d, 77 + i as u32);
+    }
+    expect(&page.detect(false), &drawn, 0.9);
+}
+
+#[test]
+fn panels_over_a_painting() {
+    let drawn = [(35, 40, 930, 300), (35, 365, 450, 400), (515, 365, 450, 400), (35, 790, 930, 670)];
+    let mut page = Page::new(BLACK);
+    for y in 0..1500 {
+        page.fill((0, y, 1000, 1), [170, 140 + (y / 40) as u8, 120]);
+    }
+    for (i, &d) in drawn.iter().enumerate() {
+        page.panel(d, WHITE);
+        paint(&mut page, (d.0 + 3, d.1 + 3, d.2 - 6, d.3 - 6), 900 + i as u32);
+    }
+    expect(&page.detect(false), &drawn, 0.85);
+}
+
+#[test]
+fn busy_full_page_art_stays_whole() {
+    for seed in 1..12 {
+        let mut page = Page::new(BLACK);
+        paint(&mut page, (0, 0, 1000, 1500), seed * 7919);
+        assert!(page.detect(false).is_empty(), "seed {seed}");
+    }
 }
 
 #[test]

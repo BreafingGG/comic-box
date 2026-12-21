@@ -11,6 +11,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use image::{DynamicImage, ImageReader, Limits};
 use serde::Serialize;
 
+mod cuts;
 mod layout;
 mod raster;
 
@@ -29,6 +30,7 @@ pub struct Rect {
 
 /// Longest side of the working image.
 const WORK_SIDE: u32 = 900;
+const CUT_SIDE: u32 = 1400;
 
 /// Panels in reading order; empty when unsure or undecodable.
 pub fn detect(image_bytes: &[u8], rtl: bool) -> Vec<Rect> {
@@ -55,15 +57,17 @@ fn decode(bytes: &[u8]) -> Option<DynamicImage> {
 
 fn detect_image(img: &DynamicImage, rtl: bool) -> Vec<Rect> {
     let gray = raster::shrink_gray(img, WORK_SIDE);
-    let Some(mut mask) = raster::Mask::from_page(&gray) else {
+    // Gutters can be a hair wide on pages without margins, so the second look is closer.
+    let fine = raster::shrink_gray(img, CUT_SIDE);
+    let framed = raster::Mask::from_page(&gray).and_then(|mut m| layout::find_panels(&mut m));
+    let known = framed.map(|boxes| boxes.iter().map(|b| b.scaled((gray.w, gray.h), (fine.w, fine.h))).collect());
+    let Some(boxes) = cuts::find(&fine, known) else {
         return Vec::new();
     };
-    let Some(boxes) = layout::find_panels(&mut mask) else {
-        return Vec::new();
-    };
-    let (w, h) = (mask.w as f32, mask.h as f32);
+    let (pw, ph) = (fine.w, fine.h);
+    let (w, h) = (pw as f32, ph as f32);
     const PAD: f32 = 0.005;
-    layout::reading_order(boxes, rtl, mask.w, mask.h)
+    layout::reading_order(boxes, rtl, pw, ph)
         .into_iter()
         .map(|b| {
             let x = (b.x0 as f32 / w - PAD).max(0.0);
