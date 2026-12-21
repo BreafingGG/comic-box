@@ -1,0 +1,34 @@
+# Builds the Android app and tries it on an emulator.
+name: Android
+on:
+  push:
+    branches: [android]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 17 }
+      - run: rustup target add aarch64-linux-android x86_64-linux-android
+      - run: npm ci && npm run check && npm test
+      - name: Build
+        run: |
+          export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          python3 src-tauri/android/setup.py
+          npm run tauri icon icon.svg
+          npm run tauri android build -- --apk --target aarch64 --target x86_64
+          find src-tauri/gen/android -name '*.apk' | xargs ls -l
+      - name: Sign with a throwaway key, for testing only
+        run: |
+          tools="$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)"
+          keytool -genkeypair -keystore test.jks -storepass testing -alias t -keyalg RSA -validity 30 -dname CN=test
+          mkdir out && "$tools/zipalign" -P 16 4 "$(find src-tauri/gen/android -name '*release*.apk' | head -1)" out/Comic-Box-Android-test.apk
+          "$tools/apksigner" sign --ks test.jks --ks-pass pass:testing out/Comic-Box-Android-test.apk
+      - uses: actions/upload-artifact@v7
+        with: { name: android-test, path: out/* }

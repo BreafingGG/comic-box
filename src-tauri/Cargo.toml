@@ -3,16 +3,22 @@ name = "comic-box"
 version = "0.1.0"
 edition = "2021"
 
+[lib]
+name = "comic_box_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
-tauri-plugin-dialog = "2"
-tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 percent-encoding = "2"
 anyhow = "1"
 comicbox-engine = { path = "../crates/engine" }
 comicbox-panels = { path = "../crates/panels" }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+tauri-plugin-dialog = "2"
+tauri-plugin-single-instance = "2"
