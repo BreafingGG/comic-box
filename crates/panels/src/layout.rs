@@ -12,6 +12,10 @@ pub struct Bx {
 }
 
 impl Bx {
+    /// The same box on a page of another size.
+    pub fn scaled(&self, from: (usize, usize), to: (usize, usize)) -> Bx {
+        Bx { x0: self.x0 * to.0 / from.0, y0: self.y0 * to.1 / from.1, x1: self.x1 * to.0 / from.0, y1: self.y1 * to.1 / from.1 }
+    }
     fn w(&self) -> usize {
         self.x1 - self.x0
     }
