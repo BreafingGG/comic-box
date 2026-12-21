@@ -18,6 +18,8 @@ def find(text, wait=25):
     end = time.time() + wait
     while time.time() < end:
         for n in nodes():
+            if n.get("resource-id") == "android:id/aerr_wait":  # a slow emulator, not our app
+                x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds"))); sh(f"input tap {(x1+x2)//2} {(y1+y2)//2}")
             if re.search(text, n.get("text") or "") or re.search(text, n.get("content-desc") or ""):
                 x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds")))
                 if x2 > x1 and y2 > y1: return (x1 + x2) // 2, (y1 + y2) // 2
@@ -48,7 +50,10 @@ def main():
     rar("comics/Mystery/Rar Test 01.cbr", pages)
     for n, d in pages: open(n, "wb").write(d)
     subprocess.run(["7z", "a", "-t7z", "comics/Mystery/Seven Test 01.cb7", *[n for n, _ in pages]], check=True, stdout=subprocess.DEVNULL)
-    sh("mkdir -p /sdcard/Download/Comics"); adb("push", "comics/Mystery", "/sdcard/Download/Comics/"); adb("push", "comics/Shared Test 01.cbz", "/sdcard/Documents/Shared Test 01.cbz")
+    for _ in range(90):  # the phone's storage turns up some time after the phone itself
+        if "ready" in sh("mkdir -p /sdcard/Download/Comics /sdcard/Documents && touch /sdcard/Download/x && rm /sdcard/Download/x && echo ready"): break
+        time.sleep(1)
+    adb("push", "comics/Mystery", "/sdcard/Download/Comics/"); adb("push", "comics/Shared Test 01.cbz", "/sdcard/Documents/Shared Test 01.cbz")
     adb("install", sys.argv[1]); sh("logcat -c")
     start = lambda: sh(f"am start -W -n {APP}/.MainActivity")
     start(); find("Choose folder", 60); shot("first-start")

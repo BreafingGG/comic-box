@@ -7,7 +7,9 @@ on:
 permissions:
   contents: read
 jobs:
+  # "[reuse 123]" in a commit message tests the app that run 123 built, when only the test has changed.
   build:
+    if: "!contains(github.event.head_commit.message, '[reuse ')"
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -37,13 +39,19 @@ jobs:
         with: { name: android-test, path: out/* }
   try:
     needs: build
+    if: always() && (needs.build.result == 'success' || needs.build.result == 'skipped')
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: write
     steps:
       - uses: actions/checkout@v7
+      - id: from
+        env:
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: echo "run=$(grep -oP '\[reuse \K\d+' <<< "$MESSAGE" || echo $GITHUB_RUN_ID)" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v8
-        with: { name: android-test, path: out }
+        with: { name: android-test, path: out, run-id: "${{ steps.from.outputs.run }}", github-token: "${{ github.token }}" }
       - name: Let the emulator use the processor directly
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
