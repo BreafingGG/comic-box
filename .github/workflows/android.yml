@@ -12,32 +12,53 @@ jobs:
   build:
     if: "!contains(github.event.head_commit.message, '[reuse ')"
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with: { node-version: 24, cache: npm }
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 17 }
+      # Maven Central turns busy GitHub machines away now and then, so what was fetched once is kept.
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('Cargo.lock', 'package-lock.json') }}
+          restore-keys: gradle-
       - run: rustup target add aarch64-linux-android x86_64-linux-android
       - run: npm ci && npm run check && npm test
       - name: Build
         run: |
           set -o pipefail
-          trap 'python3 fixtures/tell.py build.log' ERR
+          trap '[ $? = 0 ] || python3 fixtures/tell.py build.log' EXIT
           exec > >(tee build.log) 2>&1
           export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
           python3 src-tauri/android/setup.py
           npm run tauri icon icon.svg
-          npm run tauri android build -- --apk --target aarch64 --target x86_64
+          for pause in 60 120 240 0; do
+            if npm run tauri android build -- --apk --target aarch64 --target x86_64 2>&1 | tee try.log; then break; fi
+            grep -qE "status code (429|5[0-9][0-9])|timed out" try.log && [ $pause != 0 ] || exit 1
+            echo "Maven Central is busy, trying again in $pause seconds"; sleep $pause
+          done
           find src-tauri/gen/android -name '*.apk' | xargs ls -l
       - name: Sign with a throwaway key, for testing only
         run: |
           tools="$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)"
           keytool -genkeypair -keystore test.jks -storepass testing -alias t -keyalg RSA -validity 30 -dname CN=test
-          mkdir out && "$tools/zipalign" -P 16 4 "$(find src-tauri/gen/android -name '*release*.apk' | head -1)" out/Comic-Box-Android-test.apk
+          mkdir out unsigned && "$tools/zipalign" -P 16 4 "$(find src-tauri/gen/android -name '*release*.apk' | head -1)" out/Comic-Box-Android-test.apk
+          cp out/Comic-Box-Android-test.apk unsigned/Comic-Box-Android-unsigned.apk && cp "$tools/lib/apksigner.jar" unsigned/
           "$tools/apksigner" sign --ks test.jks --ks-pass pass:testing out/Comic-Box-Android-test.apk
       - uses: actions/upload-artifact@v7
         with: { name: android-test, path: out/* }
+      # The real key never goes to GitHub, so the release is signed by hand from this copy.
+      - name: Keep the unsigned app on its own branch
+        run: |
+          cd unsigned && echo "$GITHUB_SHA" > built-from.txt && git init -q -b android-unsigned && git add -A
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Unsigned Android app"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" android-unsigned
   try:
     needs: build
     timeout-minutes: 30
