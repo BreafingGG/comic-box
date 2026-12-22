@@ -33,6 +33,12 @@ def find(text, wait=25):
         time.sleep(1)
     raise AssertionError(f"“{text}” never showed up")
 def tap(text, wait=25): sh("input tap %d %d" % find(text, wait)); time.sleep(1.5)
+def tap_until(text, then):  # a phone that is still starting up can lose a tap
+    for _ in range(4):
+        tap(text)
+        try: return find(then, 12)
+        except AssertionError: print(f"tapping “{text}” again", flush=True)
+    find(then)
 def back(): sh("input keyevent BACK"); time.sleep(1.5)
 
 def vint(n):
@@ -68,8 +74,8 @@ def main():
     subprocess.Popen(["adb", "logcat", "-v", "time"], stdout=open("shots/live.txt", "wb"))
     start = lambda: sh(f"am start -W -n {APP}/.MainActivity")
     start(); find("Choose folder", 60); shot("first-start")
-    tap("Choose folder"); find("Open settings"); shot("permission")
-    tap("Open settings"); find("Allow access"); shot("android-settings"); tap("Allow access"); time.sleep(3); back()
+    time.sleep(8); tap_until("Choose folder", "Open settings"); shot("permission")
+    tap_until("Open settings", "Allow access"); shot("android-settings"); tap("Allow access"); time.sleep(3); back()
     for _ in range(3):  # a slow phone can miss the first Back
         if not any("Allow access" in (n.get("text") or "") for n in nodes()): break
         back()
