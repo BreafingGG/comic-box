@@ -1,6 +1,6 @@
 """Installs the Android app on a running emulator and uses it like a person would.
 usage: android_test.py <apk>. Screenshots and the log go to ./shots."""
-import glob, os, re, struct, subprocess, sys, time, zipfile, zlib
+import atexit, glob, os, re, struct, subprocess, sys, time, zipfile, zlib
 import xml.etree.ElementTree as ET
 APP = "app.comicbox.reader"; here = os.path.dirname(os.path.abspath(__file__)); os.makedirs("shots", exist_ok=True); os.makedirs("comics/Mystery", exist_ok=True)
 
@@ -72,7 +72,7 @@ def main():
     # Emulators draw web pages in software, and some do it badly. A real phone ignores this file.
     if os.environ.get("WEBVIEW"): sh(f"echo '_ {os.environ['WEBVIEW']}' > /data/local/tmp/webview-command-line; chmod 644 /data/local/tmp/webview-command-line")
     # Written as it happens, so it survives the phone itself going down.
-    subprocess.Popen(["adb", "logcat", "-v", "time"], stdout=open("shots/live.txt", "wb"))
+    atexit.register(subprocess.Popen(["adb", "logcat", "-v", "time"], stdout=open("shots/live.txt", "wb"), stderr=subprocess.DEVNULL).kill)
     start = lambda: sh(f"am start -W -n {APP}/.MainActivity")
     start(); find("Choose folder", 60); shot("first-start")
     time.sleep(8); tap_until("Choose folder", "Open settings"); shot("permission")
