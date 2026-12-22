@@ -6,4 +6,6 @@ Already have Comic Box? Install this version over it. Your library and bookmarks
 
 **Windows:** download `Comic-Box-Windows-Setup.exe` and open it.
 
-The app isn't signed with a paid certificate, so the first time you open it your computer will warn you. The [project page](https://github.com/BreafingGG/comic-box#opening-it-the-first-time) shows what to click.
+**Android (new):** open `Comic-Box-Android.apk` on your phone. Works on Android 11 or newer. It has been tested on emulated phones, not yet on a real one.
+
+The Mac and Windows apps aren't signed with a paid certificate, so the first time you open one your computer will warn you. The [project page](https://github.com/BreafingGG/comic-box#opening-it-the-first-time) shows what to click.
