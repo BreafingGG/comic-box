@@ -1,11 +1,12 @@
 <script lang="ts">
-  import { api, isMac } from "./api";
+  import { onDestroy } from "svelte";
+  import { api, isAndroid, isMac } from "./api";
   import BookCard from "./BookCard.svelte";
   import Cover from "./Cover.svelte";
   import Icon from "./Icon.svelte";
   import { byName, duration, lastRead, matches, progress, readingWeek, subtitle } from "./logic";
   import ModePicker from "./ModePicker.svelte";
-  import { addFolder, app, attempt, openBook, openPaths, type Filter, type View } from "./store.svelte";
+  import { addFolder, app, attempt, onBack, openBook, openPaths, type Filter, type View } from "./store.svelte";
   import type { Book } from "./types";
   import WindowControls from "./WindowControls.svelte";
 
@@ -36,6 +37,13 @@
   const view = $derived<View>(searching ? "library" : app.view);
   const go = (v: View) => { app.view = v; app.query = ""; app.shelf = null; app.filter = "all"; };
   const openShelf = (name: string) => { go("library"); app.shelf = name; };
+  onDestroy(onBack(() => {
+    if (app.settingsOpen) app.settingsOpen = false;
+    else if (app.shelf && !searching) go("shelves");
+    else if (searching || app.view !== "home") go("home");
+    else return false;
+    return true;
+  }));
   const nav: [View, string][] = [["home", "Home"], ["library", "Library"], ["shelves", "Shelves"]];
 </script>
 
@@ -45,7 +53,7 @@
 }} />
 
 <div class="shell">
-  <header class={{ mac: isMac }} data-tauri-drag-region>
+  <header class={{ mac: isMac, phone: isAndroid }} data-tauri-drag-region>
     <div class="brand"><Icon name="logo" size={26} /><b>Comic Box</b></div>
     <nav>
       {#each nav as [id, name]}<button aria-current={view === id ? "page" : undefined} onclick={() => go(id)}>{name}</button>{/each}
@@ -61,8 +69,8 @@
       <section class="empty">
         <Icon name="folder" size={54} />
         <h1>Where are your comics?</h1>
-        <p>Pick the folder you keep them in. Comic Box reads CBZ, CBR and CB7 files and never changes them. You can also drop files here.</p>
-        <div><button class="primary" onclick={() => addFolder()}>Choose folder</button><button class="quiet" onclick={async () => openPaths((await attempt(api.pickFiles)) ?? [])}>Open a file</button></div>
+        <p>Pick the folder you keep them in. Comic Box reads CBZ, CBR and CB7 files and never changes them.{#if !isAndroid} You can also drop files here.{/if}</p>
+        <div><button class="primary" onclick={() => addFolder()}>Choose folder</button>{#if !isAndroid}<button class="quiet" onclick={async () => openPaths((await attempt(api.pickFiles)) ?? [])}>Open a file</button>{/if}</div>
       </section>
     {:else if view === "home"}
       <div class={["top", { solo: !week.total || !hero }]}>
@@ -124,7 +132,7 @@
   <aside aria-label="Settings">
     <h2>Reading mode</h2>
     <ModePicker />
-    <p class="by">Press R to switch between color and your last reading mode.</p>
+    {#if !isAndroid}<p class="by">Press R to switch between color and your last reading mode.</p>{/if}
     <h2>Brightness</h2>
     <input type="range" min="0.3" max="1" step="0.01" bind:value={app.settings.brightness} aria-label="Brightness" style="--fill:{((app.settings.brightness - 0.3) / 0.7) * 100}%" />
     <h2>Comics folders</h2>
@@ -139,6 +147,7 @@
   .shell { height: 100%; display: flex; flex-direction: column; }
   header { display: flex; align-items: center; gap: 10px; height: 64px; padding-left: 26px; background: var(--panel); border-bottom: 1px solid var(--line); flex: none; }
   header.mac { padding-left: 92px; padding-right: 16px; }
+  header.phone { padding-right: 14px; }
   .brand { display: flex; align-items: center; gap: 11px; font-size: 18px; pointer-events: none; color: var(--accent); white-space: nowrap; }
   .brand b { color: var(--text); font-weight: 700; }
   nav { display: flex; flex: none; margin: 0 auto 0 22px; }
@@ -203,4 +212,24 @@
   .btns { display: flex; gap: 8px; margin-top: 12px; }
   .btns button:disabled { opacity: .4; }
   @media (max-width: 1000px) { .top { grid-template-columns: 1fr; } .week { display: none; } .hero { gap: 24px; } .info h1 { font-size: 27px; } }
+  @media (max-width: 640px) {
+    header, header.mac { flex-wrap: wrap; height: auto; padding: 10px 14px; gap: 10px; }
+    .brand { margin-right: auto; }
+    .search { order: 3; flex: 1 0 100%; height: 42px; }
+    nav { position: fixed; z-index: 15; inset: auto 0 0; margin: 0; background: var(--panel); border-top: 1px solid var(--line); }
+    nav button { flex: 1; padding: 17px 0; }
+    nav button[aria-current]::after { top: -1px; bottom: auto; left: 25%; right: 25%; }
+    main { padding: 18px 14px 84px; }
+    .hero { padding: 16px; gap: 16px; align-items: flex-start; }
+    .herocover { width: 108px; }
+    .info h1 { font-size: 20px; } .sub { font-size: 15px; margin-top: 2px; } .by { font-size: 12.500px; }
+    .info .bar { margin: 12px 0 4px; } .info .primary { margin-top: 12px; }
+    .head { font-size: 17px; margin: 26px 0 12px; }
+    .grid { grid-template-columns: repeat(auto-fill, minmax(98px, 1fr)); gap: 18px 12px; }
+    .tools { flex-wrap: wrap; gap: 10px; margin-bottom: 18px; } .tools h1 { font-size: 22px; }
+    .tools .seg { order: 3; flex: 1 0 100%; } .tools .seg button { flex: auto; padding: 8px 4px; }
+    .veil { inset: 0; }
+    aside { left: 12px; right: 12px; top: 12px; width: auto; max-height: calc(100% - 24px); }
+    aside input { height: 34px; } .btns button { padding: 12px 14px; }
+  }
 </style>

@@ -19,3 +19,5 @@ export interface Settings {
   /** Reading direction chosen by hand, per book. Otherwise the file's own setting applies. */
   rtl: Record<string, boolean>;
 }
+export interface Place { name: string; path: string }
+export interface Listing { folders: Place[]; comics: number }

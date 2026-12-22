@@ -11,3 +11,6 @@
     <button title={tip} aria-pressed={app.settings.mode === id} onclick={() => setMode(id)}>{name}</button>
   {/each}
 </div>
+<style>
+  @media (max-width: 640px) { .seg { width: 100%; } .seg button { flex: auto; padding: 9px 4px; font-size: 12.500px; } }
+</style>

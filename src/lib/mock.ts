@@ -15,6 +15,7 @@ let books: Book[] = empty ? [] : [
   mk("iron", "Ironwood", "7", "Indie Manga", 250, 90, { manga: true }), mk("orbit", "Red Orbit", "1", "Sci-Fi", 20, 19, { finished: true }),
   mk("bad", "Broken", "1", "Sci-Fi", 0, 0, { error: "This file is damaged and can't be opened." }),
 ];
+let allowed = false;
 const find = (id: string) => books.find((b) => b.id === id)!;
 const wait = () => new Promise<void>((r) => setTimeout(r, 20));
 export const mock: Api = {
@@ -30,6 +31,10 @@ export const mock: Api = {
   takeOpenedFiles: async () => [],
   image: (kind, id, page) => `/fixtures/out/${kind === "cover" || page === 0 ? id.replace(/\d+$/, "") : `p${(((page ?? 1) - 1) % 6) + 1}`}.jpg`,
   pickFolder: async () => null, pickFiles: async () => [], onLibraryChanged: () => {}, onScan: () => {}, onOpenFiles: () => {}, onDrop: () => {},
+  storageAccess: async () => allowed, askStorage: async () => { allowed = true; document.dispatchEvent(new Event("visibilitychange")); },
+  storageRoots: async () => [{ name: "This device", path: "/phone" }],
+  listFolder: async (path) => ({ folders: path.split("/").length > 3 ? [] : ["Comics", "Documents", "Download", "Pictures"].map((name) => ({ name, path: `${path}/${name}` })), comics: path.endsWith("Comics") ? 8 : 0 }),
+  setBars: async () => {}, onBack: (f) => { window.addEventListener("keydown", (e) => { if (e.key === "Backspace") f(); }); },
   minimize: wait, toggleMaximize: wait, close: wait, isFullscreen: async () => !!document.fullscreenElement,
   setFullscreen: async (on) => void (on ? await document.documentElement.requestFullscreen() : await document.exitFullscreen()),
 };

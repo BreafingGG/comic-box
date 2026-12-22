@@ -1,0 +1,112 @@
+# Builds the Android app and tries it on an emulator.
+name: Android
+on:
+  push:
+    branches: [android]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: { group: android, cancel-in-progress: true }
+jobs:
+  # "[reuse 123]" in a commit message tests the app that run 123 built, when only the test has changed.
+  build:
+    if: "!contains(github.event.head_commit.message, '[reuse ')"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 17 }
+      # Maven Central turns busy GitHub machines away now and then, so what was fetched once is kept.
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('Cargo.lock', 'package-lock.json') }}
+          restore-keys: gradle-
+      - run: rustup target add aarch64-linux-android x86_64-linux-android
+      - run: npm ci && npm run check && npm test
+      - name: Build
+        run: |
+          set -o pipefail
+          trap '[ $? = 0 ] || python3 fixtures/tell.py build.log' EXIT
+          exec > >(tee build.log) 2>&1
+          export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          python3 src-tauri/android/setup.py
+          npm run tauri icon icon.svg
+          for pause in 60 120 240 0; do
+            if npm run tauri android build -- --apk --target aarch64 --target x86_64 2>&1 | tee try.log; then break; fi
+            grep -qE "status code (429|5[0-9][0-9])|timed out" try.log && [ $pause != 0 ] || exit 1
+            echo "Maven Central is busy, trying again in $pause seconds"; sleep $pause
+          done
+          find src-tauri/gen/android -name '*.apk' | xargs ls -l
+      - name: Sign with a throwaway key, for testing only
+        run: |
+          tools="$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)"
+          keytool -genkeypair -keystore test.jks -storepass testing -alias t -keyalg RSA -validity 30 -dname CN=test
+          mkdir out unsigned && "$tools/zipalign" -P 16 4 "$(find src-tauri/gen/android -name '*release*.apk' | head -1)" out/Comic-Box-Android-test.apk
+          cp out/Comic-Box-Android-test.apk unsigned/Comic-Box-Android-unsigned.apk && cp "$tools/lib/apksigner.jar" unsigned/
+          "$tools/apksigner" sign --ks test.jks --ks-pass pass:testing out/Comic-Box-Android-test.apk
+      - uses: actions/upload-artifact@v7
+        with: { name: android-test, path: out/* }
+      # The real key never goes to GitHub, so the release is signed by hand from this copy.
+      - name: Keep the unsigned app on its own branch
+        run: |
+          cd unsigned && echo "$GITHUB_SHA" > built-from.txt && git init -q -b android-unsigned && git add -A
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Unsigned Android app"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" android-unsigned
+  try:
+    needs: build
+    timeout-minutes: 30
+    if: always() && (needs.build.result == 'success' || needs.build.result == 'skipped')
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:  # Android 12's own web engine hides its text from the test, so 13 is the oldest here.
+          - { name: android13, api: 33 }
+          - { name: android14, api: 34 }
+          - { name: android15, api: 35 }
+    name: Android ${{ matrix.name }} (API ${{ matrix.api }})
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - id: from
+        env:
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: echo "run=$(grep -oP '\[reuse \K\d+' <<< "$MESSAGE" || echo $GITHUB_RUN_ID)" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v8
+        with: { name: android-test, path: out, run-id: "${{ steps.from.outputs.run }}", github-token: "${{ github.token }}" }
+      - name: Let the emulator use the processor directly
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Note how a program dies, if one does
+        run: |
+          printf '#!/bin/sh\necho "$@" >> /tmp/deaths.txt\ncat > /dev/null\n' | sudo tee /usr/local/bin/note-death
+          sudo chmod +x /usr/local/bin/note-death
+          sudo sysctl -w 'kernel.core_pattern=|/usr/local/bin/note-death program=%e signal=%s time=%t'
+      - name: Use the app on an emulated phone
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          emulator-build: ${{ matrix.build }}
+          emulator-options: -no-window -gpu ${{ matrix.gpu || 'swangle_indirect' }} -no-snapshot -noaudio -no-boot-anim
+          script: bash -c "mkdir -p shots; set -o pipefail; WEBVIEW='${{ matrix.webview }}' timeout -k 10 1200 python3 fixtures/android_test.py out/Comic-Box-Android-test.apk 2>&1 | tee shots/result.txt"
+      - name: Keep the screenshots on their own branch
+        if: always()
+        run: |
+          mkdir -p shots && cd shots && (cat /tmp/deaths.txt; free -m; sudo dmesg | tail -40) > machine.txt 2>&1 && git init -q -b android-screens-${{ matrix.name }} && git add -A
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Screenshots from the Android test"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" android-screens-${{ matrix.name }}

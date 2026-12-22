@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { api, isMac } from "./api";
+  import { api, isAndroid, isMac } from "./api";
   import Icon from "./Icon.svelte";
 </script>
-{#if !isMac}
+{#if !isMac && !isAndroid}
   <div class="wc">
     <button aria-label="Minimize" tabindex="-1" onclick={() => api.minimize()}><Icon name="min" size={16} /></button>
     <button aria-label="Maximize" tabindex="-1" onclick={() => api.toggleMaximize()}><Icon name="max" size={16} /></button>
