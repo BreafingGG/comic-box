@@ -61,7 +61,7 @@ def main():
         if "ready" in sh("mkdir -p /sdcard/Download/Comics /sdcard/Documents && touch /sdcard/Download/x && rm /sdcard/Download/x && echo ready"): break
         time.sleep(1)
     adb("push", "comics/Mystery", "/sdcard/Download/Comics/"); adb("push", "comics/Shared Test 01.cbz", "/sdcard/Documents/Shared Test 01.cbz")
-    adb("install", sys.argv[1]); sh("logcat -c")
+    adb("install", sys.argv[1]); sh("logcat -c; settings put secure immersive_mode_confirmations confirmed")
     # Emulators draw web pages in software, and some do it badly. A real phone ignores this file.
     if os.environ.get("WEBVIEW"): sh(f"echo '_ {os.environ['WEBVIEW']}' > /data/local/tmp/webview-command-line; chmod 644 /data/local/tmp/webview-command-line")
     # Written as it happens, so it survives the phone itself going down.
@@ -69,7 +69,10 @@ def main():
     start = lambda: sh(f"am start -W -n {APP}/.MainActivity")
     start(); find("Choose folder", 60); shot("first-start")
     tap("Choose folder"); find("Open settings"); shot("permission")
-    tap("Open settings"); find("Allow access"); shot("android-settings"); tap("Allow access"); back()
+    tap("Open settings"); find("Allow access"); shot("android-settings"); tap("Allow access"); time.sleep(3); back()
+    for _ in range(3):  # a slow phone can miss the first Back
+        if not any("Allow access" in (n.get("text") or "") for n in nodes()): break
+        back()
     find("^Download$"); shot("folders"); tap("^Download$"); tap("^Comics$"); find("Use this folder"); shot("folder"); tap("Use this folder")
     find("Zip Test"); time.sleep(3); shot("library")
     w, h = map(int, re.findall(r"(\d+)x(\d+)", sh("wm size"))[-1])
@@ -88,7 +91,8 @@ def main():
     row = re.search(r"_id=(\d+)", next(l for l in sh("content query --uri content://media/external/file --projection _id:_display_name").splitlines() if "Shared Test" in l))
     sh(f"am start -a android.intent.action.VIEW -d content://media/external/file/{row[1]} -t application/x-cbz {APP}"); time.sleep(6); shot("opened-from-another-app"); middle(); find("Shared Test"); find("^1 of 5$")
     back(); back(); time.sleep(1); shot("after-back")
-    assert "FATAL EXCEPTION" not in sh("logcat -d"), "the app crashed"
+    assert sh(f"pidof {APP}").strip(), "the app did not survive leaving it with Back"
+    log = sh("logcat -d"); assert "FATAL EXCEPTION" not in log and not re.search(r"Fatal signal.*comicbox", log), "the app crashed"
 
 try: main(); print("ALL PASSED")
 except Exception as e:

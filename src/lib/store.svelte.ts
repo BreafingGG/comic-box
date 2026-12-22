@@ -31,7 +31,7 @@ export function onBack(f: () => boolean) {
   backs.push(f);
   return () => void backs.splice(backs.indexOf(f), 1);
 }
-export function goBack() { if (![...backs].reverse().some((f) => f())) void api.exit(); }
+export const goBack = () => [...backs].reverse().some((f) => f());
 
 let noticeTimer = 0;
 export function notify(text: unknown) {

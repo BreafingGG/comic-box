@@ -34,7 +34,7 @@ export const mock: Api = {
   storageAccess: async () => allowed, askStorage: async () => { allowed = true; document.dispatchEvent(new Event("visibilitychange")); },
   storageRoots: async () => [{ name: "This device", path: "/phone" }],
   listFolder: async (path) => ({ folders: path.split("/").length > 3 ? [] : ["Comics", "Documents", "Download", "Pictures"].map((name) => ({ name, path: `${path}/${name}` })), comics: path.endsWith("Comics") ? 8 : 0 }),
-  setBars: async () => {}, onBack: (f) => { window.addEventListener("keydown", (e) => { if (e.key === "Backspace") f(); }); }, exit: wait,
+  setBars: async () => {}, onBack: (f) => { window.addEventListener("keydown", (e) => { if (e.key === "Backspace") f(); }); },
   minimize: wait, toggleMaximize: wait, close: wait, isFullscreen: async () => !!document.fullscreenElement,
   setFullscreen: async (on) => void (on ? await document.documentElement.requestFullscreen() : await document.exitFullscreen()),
 };

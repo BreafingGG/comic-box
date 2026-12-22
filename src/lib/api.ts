@@ -1,5 +1,4 @@
 import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
-import { exit, onBackButtonPress } from "@tauri-apps/api/app";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -41,8 +40,8 @@ const real = {
   storageRoots: () => invoke<Place[]>("storage_roots"),
   listFolder: (path: string) => invoke<Listing>("list_folder", { path }),
   setBars: (color: string, light: boolean, hidden: boolean) => invoke<void>("set_bars", { color, light, hidden }),
-  onBack: (f: () => void) => void onBackButtonPress(f),
-  exit: () => exit(0),
+  /** MainActivity.kt calls this when Android's Back is used. False means there was nothing to close. */
+  onBack: (f: () => boolean) => void ((window as unknown as { comicBoxBack: () => boolean }).comicBoxBack = f),
   minimize: () => getCurrentWindow().minimize(),
   toggleMaximize: () => getCurrentWindow().toggleMaximize(),
   close: () => getCurrentWindow().close(),

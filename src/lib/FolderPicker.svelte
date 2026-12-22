@@ -9,7 +9,7 @@
   let roots = $state<Place[]>([]);
   let trail = $state<Place[]>([]);
   let listing = $state<Listing | null>(null);
-  const here = $derived(trail.at(-1) ?? null);
+  const here = $derived(trail[trail.length - 1] ?? null);
 
   async function check() {
     if (allowed || document.hidden) return;

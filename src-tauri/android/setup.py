@@ -10,6 +10,9 @@ if "MANAGE_EXTERNAL_STORAGE" not in text:
     view = '<intent-filter>\n<action android:name="android.intent.action.VIEW" />\n<category android:name="android.intent.category.DEFAULT" />\n<category android:name="android.intent.category.BROWSABLE" />\n' + "".join(f'<data android:scheme="content" android:mimeType="{t}" />\n' for t in types) + "</intent-filter>\n"
     text, a = re.subn(r"(<manifest[^>]*>)", r'\1\n<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />', text, count=1)
     text, b = re.subn(r"(</activity>)", lambda m: view + m[1], text, count=1)
-    assert a and b, "the Android manifest has changed shape"
+    # Without these, a change such as a new text size makes Android rebuild the screen and lose your place.
+    changes = "mcc|mnc|locale|layoutDirection|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|fontWeightAdjustment|uiMode|orientation|density|screenSize|smallestScreenSize|colorMode"
+    text, c = re.subn(r'android:configChanges="[^"]*"', f'android:configChanges="{changes}"', text, count=1)
+    assert a and b and c, "the Android manifest has changed shape"
     open(path, "w", encoding="utf-8").write(text)
 print(text)

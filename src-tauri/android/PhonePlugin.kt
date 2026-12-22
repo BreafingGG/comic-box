@@ -31,7 +31,8 @@ class BarsArgs {
 }
 
 @TauriPlugin
-class PhonePlugin(private val activity: Activity) : Plugin(activity) {
+class PhonePlugin(private val first: Activity) : Plugin(first) {
+  private val activity: Activity get() = MainActivity.current ?: first
   private val waiting = mutableListOf<Uri>()
 
   override fun load(webView: WebView) = remember(activity.intent)
