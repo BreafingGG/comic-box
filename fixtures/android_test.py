@@ -68,6 +68,7 @@ def main():
         time.sleep(1)
     adb("push", "comics/Mystery", "/sdcard/Download/Comics/"); adb("push", "comics/Shared Test 01.cbz", "/sdcard/Documents/Shared Test 01.cbz")
     adb("install", sys.argv[1]); sh("logcat -c; settings put secure immersive_mode_confirmations confirmed")
+    sh("settings put global hide_error_dialogs 1")  # a slow emulator's home screen freezes, and the message about it swallows taps
     # Emulators draw web pages in software, and some do it badly. A real phone ignores this file.
     if os.environ.get("WEBVIEW"): sh(f"echo '_ {os.environ['WEBVIEW']}' > /data/local/tmp/webview-command-line; chmod 644 /data/local/tmp/webview-command-line")
     # Written as it happens, so it survives the phone itself going down.

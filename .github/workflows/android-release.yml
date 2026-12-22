@@ -1,6 +1,7 @@
 # Publishes the Android app. Push the signed APK as Comic-Box-Android.apk on a branch called android-release:
-# this checks it is the app GitHub built and has the right key, uses it on an emulated phone,
-# adds it to the release with the same version, and removes the temporary branches.
+# this checks it is the app GitHub built and has the right key, then uses it on emulated phones.
+# Look at the screenshots on the android-screens-release branches. Then push a commit with [publish] in its message:
+# that adds the same file to the release with the same version and removes the temporary branches.
 name: Android release
 on:
   push:
@@ -10,9 +11,13 @@ permissions:
 env:
   KEY: 2995f84640e190ea2a07512cf5edd8348bec86e8ef04b32cf26018b77655a53f
 jobs:
-  publish:
+  try:
+    if: "!contains(github.event.head_commit.message, '[publish]')"
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix: { api: [34, 35] }
     steps:
       - uses: actions/checkout@v7
       - name: Check the signature and the contents
@@ -38,7 +43,7 @@ jobs:
       - name: Use the signed app on an emulated phone
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: ${{ matrix.api }}
           target: google_apis
           arch: x86_64
           profile: pixel_6
@@ -46,6 +51,39 @@ jobs:
           ram-size: 4096M
           emulator-options: -no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim
           script: bash -c "mkdir -p shots; set -o pipefail; timeout -k 10 1200 python3 fixtures/android_test.py Comic-Box-Android.apk 2>&1 | tee shots/result.txt"
+      - name: Keep the screenshots on their own branch
+        if: always()
+        run: |
+          mkdir -p shots && sha256sum Comic-Box-Android.apk > shots/app.txt
+          cd shots && git init -q -b android-screens-release${{ matrix.api }} && git add -A
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Screenshots from the Android test"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" android-screens-release${{ matrix.api }}
+  publish:
+    if: contains(github.event.head_commit.message, '[publish]')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check the signature and the contents
+        run: |
+          set -o pipefail
+          tools="$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)"
+          "$tools/apksigner" verify --min-sdk-version 30 --print-certs Comic-Box-Android.apk | tee certs.txt
+          grep -q "certificate SHA-256 digest: $KEY" certs.txt
+          "$tools/zipalign" -c -P 16 4 Comic-Box-Android.apk
+          version="$("$tools/aapt2" dump badging Comic-Box-Android.apk | grep -oP "versionName='\K[^']+")"
+          test "$version" = "$(jq -r .version src-tauri/tauri.conf.json)"
+          echo "TAG=v$version" >> "$GITHUB_ENV"
+          git fetch -q origin refs/heads/android-unsigned && git show FETCH_HEAD:Comic-Box-Android-unsigned.apk > unsigned.apk
+          python3 - <<'P'
+          import zipfile
+          a, b = [{i.filename: i.CRC for i in zipfile.ZipFile(f).infolist()} for f in ("unsigned.apk", "Comic-Box-Android.apk")]
+          assert {k: v for k, v in b.items() if k in a} == a and all(k.startswith("META-INF/") for k in set(b) - set(a)), "this is not the app GitHub built"
+          P
+      - name: Check that this very file passed the test
+        run: |
+          git fetch -q origin refs/heads/android-screens-release34
+          git show FETCH_HEAD:app.txt | sha256sum -c
+          git show FETCH_HEAD:result.txt | grep -qx "ALL PASSED"
       - name: Add it to the release
         env:
           GH_TOKEN: ${{ github.token }}
